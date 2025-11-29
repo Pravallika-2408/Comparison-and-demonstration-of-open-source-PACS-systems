@@ -1,0 +1,74 @@
+services:
+  # ==========================================
+  # SYSTEM 1: ORTHANC (Lightweight, C++)
+  # ==========================================
+  orthanc:
+    image: jodogne/orthanc-plugins
+    container_name: orthanc_pacs
+    ports:
+      - "8042:8042" # Web UI
+      - "4242:4242" # DICOM Port
+    environment:
+      - ORTHANC_NAME=ORTHANC_TEST
+    restart: always
+
+  # ==========================================
+  # SYSTEM 2: DCM4CHEE (Enterprise, Java)
+  # ==========================================
+  # Using verified stable version 5.34.1
+  ldap:
+    image: dcm4che/slapd-dcm4chee:2.6.8-34.1
+    container_name: pacs_ldap
+    ports:
+      - "389:389"
+    environment:
+      - LDAP_BASE_DN=dc=dcm4che,dc=org
+      - LDAP_ROOTPASS=secret
+      - LDAP_CONFIGPASS=secret
+
+  db:
+    image: dcm4che/postgres-dcm4chee:17.4-34
+    container_name: pacs_db
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=pacsdb
+      - POSTGRES_USER=pacs
+      - POSTGRES_PASSWORD=pacs
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+  dcm4chee:
+    image: dcm4che/dcm4chee-arc-psql:5.34.1
+    container_name: dcm4chee_arc
+    ports:
+      - "8080:8080" # Web UI
+      - "11112:11112" # DICOM Port
+    environment:
+      - POSTGRES_DB=pacsdb
+      - POSTGRES_USER=pacs
+      - POSTGRES_PASSWORD=pacs
+      - POSTGRES_HOST=db
+      - LDAP_HOST=ldap
+      - LDAP_BASE_DN=dc=dcm4che,dc=org
+    depends_on:
+      - db
+      - ldap
+
+  # ==========================================
+  # SYSTEM 3: CUSTOM PYTHON PACS (The "Special" Project)
+  # ==========================================
+  custom_pacs:
+    image: python:3.9-slim
+    container_name: custom_python_pacs
+    working_dir: /app
+    volumes:
+      - ./custom_pacs:/app
+    ports:
+      - "9999:9999" # Our Custom DICOM Port
+    # Installs the library and runs your script automatically
+    command: >
+      sh -c "pip install pynetdicom && python server.py"
+
+volumes:
+  db-data:
